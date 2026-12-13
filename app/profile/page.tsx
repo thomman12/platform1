@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { PencilSquareIcon, LinkIcon, ArrowRightOnRectangleIcon, ChatBubbleLeftRightIcon, BookmarkIcon, UserGroupIcon, TrashIcon, ArrowRightIcon } from '@heroicons/react/24/outline';
 import { createClientComponentClient } from '@supabase/auth-helpers-nextjs';
 import type { Database } from '@/types/supabase';
 
@@ -41,9 +42,10 @@ export default function ProfilePage() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [notice, setNotice] = useState('');
 
   const [userId, setUserId] = useState<string | null>(null);
-  const [email, setEmail] = useState<string | null>(null);
 
   const [profile, setProfile] = useState<ProfileRow | null>(null);
   const [editUsername, setEditUsername] = useState('');
@@ -83,7 +85,6 @@ export default function ProfilePage() {
         return;
       }
       setUserId(user.id);
-      setEmail(user.email ?? null);
 
       const { data: prof } = await supabase
         .from('profiles')
@@ -191,16 +192,6 @@ export default function ProfilePage() {
     return () => clearTimeout(handle);
   }, [editUsername, profile?.username, supabase, userId]);
 
-  const initials = useMemo(() => {
-    const name = profile?.username || email || 'U';
-    return name
-      .trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((s) => s[0]?.toUpperCase())
-      .join('');
-  }, [profile?.username, email]);
-
   const joinedOn = useMemo(() => {
     if (!profile?.created_at) return '';
     try {
@@ -226,12 +217,14 @@ export default function ProfilePage() {
     setProfile((p) =>
       p ? { ...p, username: editUsername.trim(), bio: editBio.trim() || null } : p
     );
+    setEditing(false);
+    setNotice('Profile updated.');
   };
 
   const copyProfileLink = async () => {
     const url = `${window.location.origin}/user/${userId}`;
     await navigator.clipboard.writeText(url);
-    alert('Profile link copied!');
+    setNotice('Profile link copied.');
   };
 
   const logout = async () => {
@@ -259,7 +252,7 @@ export default function ProfilePage() {
         <p className="text-gray-600 mb-4">Please log in to view your profile.</p>
         <Link
           href="/login"
-          className="inline-block bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700"
+          className="inline-block bg-[#6354E8] text-white px-4 py-2 rounded hover:bg-[#5143cc]"
         >
           Go to Login
         </Link>
@@ -267,9 +260,7 @@ export default function ProfilePage() {
     );
   }
 
-  const nameToShow = profile?.username || email || 'User';
-  const presetThumb = resolveAvatarThumb(profile?.avatar_id || undefined);
-
+  const nameToShow = profile?.username || 'Student';
   /* ---------- working functions ---------- */
   const loadMore = async () => {
     if (!userId) return;
@@ -286,7 +277,7 @@ export default function ProfilePage() {
     const next = data ?? [];
     setPosts((prev) => [...prev, ...next]);
     postsFrom.current += next.length;
-    setPostsHasMore(postsFrom.current < (postCount || 0));
+    setPostsHasMore(next.length > 0 && postsFrom.current < postCount);
   };
 
   const deleteOne = async (postId: string) => {
@@ -307,6 +298,8 @@ export default function ProfilePage() {
       } else {
         setPosts((prev) => prev.filter((p) => p.id !== postId));
         setPostCount((prev) => Math.max(0, prev - 1));
+        postsFrom.current = Math.max(0, postsFrom.current - 1);
+        setPostsHasMore(postsFrom.current < postCount - 1);
       }
     } finally {
       setDeletingId(null);
@@ -314,104 +307,55 @@ export default function ProfilePage() {
   };
 
   return (
-    <div className="p-6 max-w-5xl mx-auto">
-      {/* Header */}
-      <div className="flex items-start gap-6">
-        {/* Avatar (clickable to customize/3D view) */}
-        <div className="flex flex-col items-center">
-          <Link
-            href="/profile/customize"
-            title="Open 3D avatar"
-            className="focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-full"
-          >
-            {profile?.avatar_url ? (
-              <img
-                src={profile.avatar_url}
-                alt="Avatar"
-                className="h-24 w-24 rounded-full object-cover border shadow cursor-pointer"
-              />
-            ) : presetThumb ? (
-              <img
-                src={presetThumb}
-                alt="Avatar"
-                className="h-24 w-24 rounded-full object-cover border shadow cursor-pointer"
-              />
-            ) : (
-              <div className="h-24 w-24 rounded-full bg-gradient-to-br from-indigo-500 to-purple-500 text-white flex items-center justify-center text-3xl font-bold shadow cursor-pointer">
-                {initials}
-              </div>
-            )}
-          </Link>
-        </div>
-
-        <div className="flex-1">
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-bold">{nameToShow}</h1>
-            <span className="text-sm text-gray-500">Joined {joinedOn || '—'}</span>
-            <button
-              onClick={copyProfileLink}
-              className="ml-2 text-xs bg-gray-200 px-2 py-1 rounded hover:bg-gray-300"
-              title="Copy public profile link"
-            >
-              Copy link
-            </button>
-            <button
-              onClick={logout}
-              className="ml-2 text-xs bg-red-600 text-white px-2 py-1 rounded hover:bg-red-700"
-              title="Log out"
-            >
-              Logout
-            </button>
-          </div>
-
-          <div className="mt-2 text-gray-600">{email}</div>
-
-          {/* Username + Bio editor */}
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="block text-sm text-gray-600 mb-1">Username</label>
-              <div className="flex items-center gap-2">
-                <input
-                  value={editUsername}
-                  onChange={(e) => setEditUsername(e.target.value)}
-                  placeholder="Your username"
-                  className="border rounded px-3 py-1 w-full"
-                />
-                <span className="text-xs">
-                  {usernameCheck === 'checking' && 'Checking…'}
-                  {usernameCheck === 'ok' && (
-                    <span className="text-green-600">Available</span>
-                  )}
-                  {usernameCheck === 'taken' && (
-                    <span className="text-red-600">Taken</span>
-                  )}
-                </span>
-              </div>
-            </div>
-            <div>
-              <label className="block text-sm text-gray-600 mb-1">Bio</label>
-              <textarea
-                value={editBio}
-                onChange={(e) => setEditBio(e.target.value)}
-                placeholder="Tell people about yourself…"
-                className="border rounded px-3 py-2 w-full h-[70px]"
-                maxLength={200}
-              />
-              <div className="text-xs text-gray-500 text-right">
-                {editBio.length}/200
-              </div>
-            </div>
-          </div>
-
-          <button
-            onClick={saveProfile}
-            disabled={saving || usernameCheck === 'taken'}
-            className="mt-3 bg-gray-900 text-white px-4 py-2 rounded hover:bg-black/80 disabled:opacity-50"
-          >
-            {saving ? 'Saving…' : 'Save Profile'}
-          </button>
-        </div>
+    <div className="mx-auto max-w-6xl space-y-6 text-slate-900">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">My profile</h1>
+        <p className="mt-1 text-sm text-slate-500">Manage your identity and activity on Orbio.</p>
       </div>
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="relative h-36 overflow-hidden bg-gradient-to-r from-[#6354E8] to-[#8979F5] sm:h-44">
+          <div className="absolute left-6 top-6 text-sm font-medium text-white/90">Your student space</div>
+          <img src="/brand/orbio-head.svg" alt="" className="absolute -right-4 -top-8 h-64 w-64 opacity-15" />
+        </div>
+        <div className="relative px-6 pb-6 sm:px-8">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <Link href="/profile/customize" title="Customise your avatar" className="-mt-12 relative rounded-full border-4 border-white bg-white shadow-md focus-visible:ring-2 focus-visible:ring-[#6354E8]">
+              <AvatarBubble avatarUrl={profile?.avatar_url} avatarId={profile?.avatar_id} size={104} />
+            </Link>
+            <div className="flex flex-wrap gap-2 pt-4">
+              <button onClick={copyProfileLink} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium hover:bg-slate-50"><LinkIcon className="h-4 w-4" /> Copy link</button>
+              <button onClick={() => { setEditing(!editing); setNotice(''); }} className="inline-flex items-center gap-2 rounded-xl bg-[#6354E8] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#5143cc]"><PencilSquareIcon className="h-4 w-4" /> {editing ? 'Close editor' : 'Edit profile'}</button>
+            </div>
+          </div>
+          <h2 className="mt-4 text-2xl font-bold">{nameToShow}</h2>
+          <p className="mt-1 text-sm text-slate-500">Orbio member · Joined {joinedOn || '—'}</p>
+          <p className="mt-4 max-w-2xl whitespace-pre-wrap text-sm leading-6 text-slate-600">{profile?.bio || 'Add a short bio to introduce yourself to your communities.'}</p>
+          <div className="mt-4 flex flex-wrap items-center gap-4">
+            <Link href="/profile/customize" className="text-sm font-semibold text-[#6354E8] hover:underline">Customise avatar</Link>
+            <button onClick={logout} className="inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-red-600"><ArrowRightOnRectangleIcon className="h-4 w-4" /> Log out</button>
+          </div>
+          {notice && <p role="status" className="mt-4 rounded-lg bg-violet-50 p-3 text-sm text-[#6354E8]">{notice}</p>}
+          {editing && (
+            <div className="mt-6 space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-5">
+              <h3 className="font-semibold">Edit your profile</h3>
+              <div>
+                <label htmlFor="profile-username" className="mb-2 block text-sm font-medium">Username</label>
+                <input id="profile-username" value={editUsername} onChange={e => setEditUsername(e.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 outline-none focus:ring-2 focus:ring-[#6354E8]" />
+                <p className="mt-1 text-xs text-slate-500" role="status">{usernameCheck === 'checking' ? 'Checking availability…' : usernameCheck === 'ok' ? 'Username available' : usernameCheck === 'taken' ? 'Username already taken' : ''}</p>
+              </div>
+              <div>
+                <label htmlFor="profile-bio" className="mb-2 block text-sm font-medium">Bio</label>
+                <textarea id="profile-bio" value={editBio} onChange={e => setEditBio(e.target.value)} maxLength={200} rows={3} placeholder="Tell us a little about yourself…" className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 outline-none focus:ring-2 focus:ring-[#6354E8]" />
+                <p className="text-right text-xs text-slate-500">{editBio.length}/200</p>
+              </div>
+              <div className="flex gap-2">
+                <button onClick={saveProfile} disabled={saving || usernameCheck === 'taken' || usernameCheck === 'checking' || !editUsername.trim()} className="rounded-xl bg-[#6354E8] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save changes'}</button>
+                <button onClick={() => { setEditUsername(profile?.username ?? ''); setEditBio(profile?.bio ?? ''); setEditing(false); }} className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm">Cancel</button>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
 
       {/* Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-8">
@@ -421,7 +365,7 @@ export default function ProfilePage() {
       </div>
 
       {/* Tabs */}
-      <div className="mt-8 border-b border-gray-200 flex gap-6">
+      <div className="mt-8 flex gap-4 border-b border-slate-200">
         <TabButton active={tab === 'posts'} onClick={() => setTab('posts')}>
           Posts
         </TabButton>
@@ -456,7 +400,7 @@ export default function ProfilePage() {
                       <div className="flex-1">
                         <Link
                           href={`/post/${p.id}`}
-                          className="font-semibold text-blue-600 hover:underline"
+                          className="font-semibold text-[#6354E8] hover:underline"
                         >
                           {p.title || '(untitled)'}
                         </Link>
@@ -467,32 +411,19 @@ export default function ProfilePage() {
 
                       <Link
                         href={`/post/${p.id}`}
-                        className="text-sm text-gray-700 hover:underline"
+                        className="inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-[#6354E8]"
                       >
-                        Open →
+                        Open <ArrowRightIcon className="h-4 w-4" />
                       </Link>
 
                       {/* Delete button */}
                       <button
                         onClick={() => deleteOne(p.id)}
                         disabled={deletingId === p.id}
-                        className="
-                          absolute right-2 top-2
-                          opacity-0 pointer-events-none
-                          group-hover:opacity-100 group-hover:pointer-events-auto
-                          focus-visible:opacity-100 focus-visible:pointer-events-auto
-                          transition duration-150 ease-out
-                          -translate-y-1 group-hover:translate-y-0
-                          rounded-full px-2.5 py-1 text-[11px] font-medium
-                          bg-red-600/90 text-white shadow-sm hover:bg-red-600
-                        "
+                        className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-xs text-slate-500 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
                         title="Delete post"
-                        tabIndex={0}
                       >
-                        <span className="sm:hidden">🗑️</span>
-                        <span className="hidden sm:inline">
-                          {deletingId === p.id ? 'Deleting…' : 'Delete'}
-                        </span>
+                        <TrashIcon className="h-4 w-4" /> {deletingId === p.id ? 'Deleting…' : 'Delete'}
                       </button>
                     </RowCard>
                   </div>
@@ -520,7 +451,7 @@ export default function ProfilePage() {
                   <div className="flex-1">
                     <Link
                       href={`/post/${p.id}`}
-                      className="font-semibold text-blue-600 hover:underline"
+                      className="font-semibold text-[#6354E8] hover:underline"
                     >
                       {p.title || '(untitled)'}
                     </Link>
@@ -542,16 +473,16 @@ export default function ProfilePage() {
                   </div>
                   <Link
                     href={`/post/${p.id}`}
-                    className="text-sm text-gray-700 hover:underline"
+                    className="inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-[#6354E8]"
                   >
-                    Open →
+                    Open <ArrowRightIcon className="h-4 w-4" />
                   </Link>
                 </RowCard>
               ))
             )}
             <Link
               href="/saved"
-              className="inline-block text-sm text-blue-600 hover:underline mt-2"
+              className="inline-block text-sm text-[#6354E8] hover:underline mt-2"
             >
               Open saved posts page
             </Link>
@@ -568,7 +499,7 @@ export default function ProfilePage() {
                   <div className="flex-1">
                     <Link
                       href={`/community/${c.id}`}
-                      className="font-semibold text-blue-600 hover:underline"
+                      className="font-semibold text-[#6354E8] hover:underline"
                     >
                       {c.name}
                     </Link>
@@ -578,9 +509,9 @@ export default function ProfilePage() {
                   </div>
                   <Link
                     href={`/community/${c.id}`}
-                    className="text-sm text-gray-700 hover:underline"
+                    className="inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-[#6354E8]"
                   >
-                    Visit →
+                    Visit <ArrowRightIcon className="h-4 w-4" />
                   </Link>
                 </RowCard>
               ))
@@ -620,8 +551,11 @@ function AvatarBubble({
 
 function StatCard({ label, value }: { label: string; value: number }) {
   return (
-    <div className="rounded-xl border bg-white p-4 shadow-sm">
-      <div className="text-sm uppercase tracking-wide text-gray-500">{label}</div>
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-[#EEEBFF] text-[#6354E8]">
+        {label === 'Posts' ? <ChatBubbleLeftRightIcon className="h-5 w-5" /> : label === 'Saved' ? <BookmarkIcon className="h-5 w-5" /> : <UserGroupIcon className="h-5 w-5" />}
+      </div>
+      <div className="text-sm font-medium text-slate-500">{label}</div>
       <div className="mt-1 text-2xl font-semibold">{value}</div>
     </div>
   );
@@ -641,7 +575,7 @@ function TabButton({
       onClick={onClick}
       className={`-mb-px border-b-2 px-2 pb-2 text-sm font-medium ${
         active
-          ? 'border-gray-900 text-gray-900'
+          ? 'border-[#6354E8] text-[#6354E8]'
           : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
       }`}
     >
@@ -652,12 +586,12 @@ function TabButton({
 
 function RowCard({ children }: { children: React.ReactNode }) {
   return (
-    <div className="relative flex items-center gap-3 rounded-lg border bg-white p-4 pr-16 shadow-sm">
+    <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       {children}
     </div>
   );
 }
 
 function Empty({ text }: { text: string }) {
-  return <div className="text-sm text-gray-500">{text}</div>;
+  return <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center"><ChatBubbleLeftRightIcon className="mx-auto mb-3 h-9 w-9 text-slate-300" /><p className="text-sm text-slate-500">{text}</p></div>;
 }

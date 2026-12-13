@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { ArrowUpIcon, ArrowDownIcon, BookmarkIcon, ChatBubbleLeftRightIcon, PlusIcon, MicrophoneIcon, UserGroupIcon, Cog6ToothIcon, ShieldCheckIcon, ArrowLeftIcon } from '@heroicons/react/24/outline';
+import { BookmarkIcon as BookmarkSolidIcon } from '@heroicons/react/24/solid';
 import Image from 'next/image';
 import { createClientComponentClient } from '@supabase/auth-helpers-nextjs';
 import type { Database } from '@/types/supabase';
@@ -287,7 +289,7 @@ export default function CommunityPage() {
         (payload) => {
           const updated = payload.new as Partial<PostWithAuthor> & { id: string };
           setPosts((prev) =>
-            prev.map((p) =>
+            prev.filter((p) => isAdmin || p.id !== updated.id || updated.status === undefined || updated.status === 'published').map((p) =>
               p.id === updated.id
                 ? {
                     ...p,
@@ -308,7 +310,7 @@ export default function CommunityPage() {
     return () => {
       supabase.removeChannel(ch);
     };
-  }, [community, canSeePosts, supabase]);
+  }, [community, canSeePosts, supabase, isAdmin]);
 
   /* ---- Saved posts (if logged in) ---- */
   useEffect(() => {
@@ -452,15 +454,18 @@ export default function CommunityPage() {
 
     if (existing) {
       if (existing.vote_type === type) {
-        await supabase.from('post_votes').delete().eq('id', existing.id);
+        const { error } = await supabase.from('post_votes').delete().eq('id', existing.id);
+        if (error) return alert(error.message);
       } else {
-        await supabase.from('post_votes').update({ vote_type: type }).eq('id', existing.id);
+        const { error } = await supabase.from('post_votes').update({ vote_type: type }).eq('id', existing.id);
+        if (error) return alert(error.message);
       }
     } else {
-      await supabase.from('post_votes').upsert(
+      const { error } = await supabase.from('post_votes').upsert(
         [{ profile_id: profileId, post_id: postId, vote_type: type }],
         { onConflict: 'profile_id, post_id' }
       );
+      if (error) return alert(error.message);
     }
 
     const { data } = await supabase
@@ -475,18 +480,20 @@ export default function CommunityPage() {
   const handleSave = async (postId: string) => {
     if (!profileId) return alert('Please login to save posts.');
     if (savedPosts.has(postId)) {
-      await supabase
+      const { error } = await supabase
         .from('saved_posts')
         .delete()
         .eq('sp_profile_id', profileId)
         .eq('sp_post_id', postId);
+      if (error) return alert(error.message);
       const s = new Set(savedPosts);
       s.delete(postId);
       setSavedPosts(s);
     } else {
-      await supabase
+      const { error } = await supabase
         .from('saved_posts')
         .insert([{ sp_profile_id: profileId, sp_post_id: postId }]);
+      if (error) return alert(error.message);
       const s = new Set(savedPosts);
       s.add(postId);
       setSavedPosts(s);
@@ -506,270 +513,100 @@ export default function CommunityPage() {
     (t ?? '').length > n ? (t ?? '').slice(0, n) + '…' : (t ?? '');
 
   /* ---- UI states ---- */
-  if (loading || !authReady) return <p className="p-4">Loading…</p>;
-  if (errorText) {
-    return (
-      <div className="p-6">
-        <p className="text-red-600 mb-2">{errorText}</p>
-        {community && <p className="text-gray-600">Community: {community.name}</p>}
-      </div>
-    );
-  }
-  if (!community) return <p className="p-4">Community not found</p>;
+  if (loading || !authReady) return <div className="mx-auto max-w-[1280px] animate-pulse space-y-6"><div className="h-56 rounded-2xl bg-slate-200"/><div className="h-40 rounded-2xl bg-white"/></div>;
+  if (errorText || !community) return <div className="mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-white p-8"><h1 className="text-xl font-bold">Community unavailable</h1><p className="mt-2 text-slate-500">{errorText || 'Community not found'}</p><Link href="/explore" className="mt-4 inline-block text-[#6354E8]">Back to Explore</Link></div>;
+  if (community.is_archived && !isAdmin) return <div className="mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-white p-8"><h1 className="text-xl font-bold">Community archived</h1><p className="mt-2 text-slate-500">Only the owner and moderators can view this community.</p><Link href="/home" className="mt-4 inline-block text-[#6354E8]">Back to Home</Link></div>;
 
-  // Hard gate: if archived and not admin, hide the page entirely.
-  if (community.is_archived && !isAdmin) {
-    return (
-      <div className="p-6 max-w-2xl mx-auto">
-        <div className="rounded border bg-white p-5 shadow-sm">
-          <h1 className="text-xl font-semibold mb-1">Community archived</h1>
-          <p className="text-gray-600">
-            This community has been archived and is only visible to the owner and moderators.
-          </p>
-          <div className="mt-4">
-            <Link href="/home" className="text-blue-600 hover:underline">← Back to Home</Link>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const rooms = canSeePosts ? posts.filter(p => p.status === 'published' && p.audio_room_active) : [];
+  const memberLabel = isOwner ? 'Owner' : membership === 'approved' ? 'Joined' : membership === 'pending' ? 'Request pending' : membership === 'banned' ? 'Banned' : 'Not joined';
 
   return (
-    <div className="p-0 sm:p-6 max-w-5xl mx-auto">
-      {/* HERO BANNER */}
-      <div className="relative mb-4 sm:mb-6 overflow-hidden rounded-none sm:rounded-lg border bg-gray-100">
-        {bannerUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={bannerUrl}
-            alt={community.banner_alt || `${community.name} banner`}
-            className="w-full h-40 sm:h-56 md:h-72 object-cover"
-          />
-        ) : (
-          <div className="w-full h-40 sm:h-56 md:h-72 bg-gradient-to-r from-slate-200 to-slate-300" />
-        )}
+    <div className="mx-auto max-w-[1280px]">
+      <Link href="/explore" className="mb-5 inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-[#6354E8]"><ArrowLeftIcon className="h-4 w-4"/> Explore communities</Link>
 
-        {/* Gradient overlay */}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-transparent" />
-
-        {/* Bottom content overlay */}
-        <div className="absolute inset-x-0 bottom-0 p-4 sm:p-6">
-          <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
-            <div className="text-white">
-              <h1 className="text-2xl sm:text-3xl font-bold drop-shadow">{community.name}</h1>
-              {community.description && (
-                <p className="mt-1 text-white/90 drop-shadow max-w-3xl line-clamp-2">
-                  {community.description}
-                </p>
-              )}
-              <div className="mt-2 flex items-center gap-2">
-                <span className="inline-block text-[11px] uppercase tracking-wide px-2 py-0.5 rounded bg-white/15 text-white/95 backdrop-blur">
-                  {community.visibility}
-                </span>
-                {community.is_hidden && (
-                  <span
-                    className="inline-block text-[11px] uppercase tracking-wide px-2 py-0.5 rounded bg-black/60 text-white/95 backdrop-blur"
-                    title="Hidden from Explore/Search"
-                  >
-                    hidden
-                  </span>
-                )}
-                {community.is_archived && (
-                  <span
-                    className="inline-block text-[11px] uppercase tracking-wide px-2 py-0.5 rounded bg-red-600/80 text-white backdrop-blur"
-                    title="Archived: only owner/moderators can view"
-                  >
-                    archived
-                  </span>
-                )}
+      <section className="relative isolate mb-6 overflow-hidden rounded-2xl bg-gradient-to-r from-[#6354E8] to-[#8273F4] text-white">
+        {bannerUrl && <img src={bannerUrl} alt={community.banner_alt || community.name + ' banner'} className="absolute inset-0 -z-20 h-full w-full object-cover"/>}
+        {bannerUrl && <div className="absolute inset-0 -z-10 bg-black/60"/>}
+        {!bannerUrl && <img src="/brand/orbio-head.svg" alt="" aria-hidden="true" className="pointer-events-none absolute -right-5 -top-8 h-52 w-52 rotate-12 opacity-15"/>}
+        <div className="relative p-6 md:p-8">
+          <div className="flex flex-wrap items-start gap-4">
+            <div className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-white/90 text-3xl font-bold text-[#6354E8]">{community.name.charAt(0).toUpperCase()}</div>
+            <div className="min-w-0 flex-1">
+              <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-white/80">Student community</p>
+              <h1 className="break-words text-2xl font-bold tracking-tight md:text-3xl">{community.name}</h1>
+              {community.description && <p className="mt-2 max-w-2xl text-sm leading-relaxed text-white/90">{community.description}</p>}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <span className="rounded-full bg-white/20 px-3 py-1 text-xs font-medium capitalize">{community.visibility}</span>
+                {community.is_hidden && <span className="rounded-full bg-black/30 px-3 py-1 text-xs">Hidden</span>}
+                {community.is_archived && <span className="rounded-full bg-red-700 px-3 py-1 text-xs">Archived</span>}
               </div>
             </div>
-
-            {/* Action buttons */}
-            <div className="flex items-center gap-2">
-              {/* Join/Request is hidden for archived communities */}
-              {!isOwner && !community.is_archived && (
-                <button
-                  disabled={!canClickJoin || joinBusy}
-                  onClick={handleJoin}
-                  className={`px-4 py-2 rounded text-white ${
-                    !canClickJoin || joinBusy
-                      ? 'bg-white/30 text-white/80 cursor-default'
-                      : 'bg-blue-600 hover:bg-blue-700'
-                  }`}
-                  title={!canClickJoin ? 'Already joined or pending' : undefined}
-                >
-                  {joinBusy ? '…' : joinLabel}
-                </button>
-              )}
-
-              {/* Moderate (N) chip for owner/moderator */}
-              {isAdmin && (
-                <Link
-                  href={`/community/${community.id}/admin/moderation`}
-                  className={`px-4 py-2 rounded ${
-                    (pendingCount ?? 0) > 0
-                      ? 'bg-amber-600 text-white hover:bg-amber-700'
-                      : 'bg-black/70 text-white hover:bg-black/80'
-                  }`}
-                  title="Moderation queue"
-                >
-                  🧹 Moderate{typeof pendingCount === 'number' ? ` (${pendingCount})` : ''}
-                </Link>
-              )}
-
-              {/* Admin/Settings */}
-              {isAdmin && (
-                <Link
-                  href={`/community/${community.id}/admin`}
-                  className="px-4 py-2 rounded bg-black/70 text-white hover:bg-black/80"
-                  title="Admin Controls"
-                >
-                  🛡️ Admin
-                </Link>
-              )}
-              {isOwner && (
-                <Link
-                  href={`/community/${community.id}/admin/settings`}
-                  className="px-4 py-2 rounded bg-white/85 text-gray-900 hover:bg-white"
-                  title="Community Settings"
-                >
-                  ⚙️ Settings
-                </Link>
-              )}
-            </div>
+          </div>
+          <div className="mt-6 flex flex-wrap items-center gap-2">
+            {isOwner && <span className="rounded-xl bg-white/20 px-4 py-2 text-sm font-semibold">Owner</span>}
+            {!isOwner && !community.is_archived && <button type="button" onClick={handleJoin} disabled={!canClickJoin || joinBusy} className="rounded-xl bg-white px-4 py-2 text-sm font-semibold text-[#6354E8] hover:bg-purple-50 disabled:cursor-default disabled:opacity-70">{joinBusy ? 'Please wait…' : membership === 'banned' ? 'Banned' : joinLabel}</button>}
+            {isAdmin && <Link href={`/community/${community.id}/admin/moderation`} className="rounded-xl bg-white/20 px-4 py-2 text-sm font-medium hover:bg-white/30">Moderate{pendingCount !== null ? ` (${pendingCount})` : ''}</Link>}
+            {isAdmin && <Link href={`/community/${community.id}/admin`} className="flex items-center gap-2 rounded-xl bg-white/20 px-4 py-2 text-sm font-medium hover:bg-white/30"><ShieldCheckIcon className="h-4 w-4"/> Admin</Link>}
+            {isOwner && <Link href={`/community/${community.id}/admin/settings`} className="flex items-center gap-2 rounded-xl bg-white/20 px-4 py-2 text-sm font-medium hover:bg-white/30"><Cog6ToothIcon className="h-4 w-4"/> Settings</Link>}
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* Notices */}
-      {community.is_hidden && (
-        <div className="mb-4 rounded border border-dashed bg-yellow-50 text-yellow-800 p-3 text-sm">
-          This community is <b>hidden</b> from Explore & in-app search. Direct links still work.
-        </div>
-      )}
-      {community.is_archived && (
-        <div className="mb-4 rounded border border-dashed bg-red-50 text-red-700 p-3 text-sm">
-          Archived: only the owner and moderators can view.
-        </div>
-      )}
+      {community.is_hidden && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">This community is hidden from Explore and search. Direct links still work.</div>}
+      {community.is_archived && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">This community is archived and visible only to its owner and moderators.</div>}
 
-      {/* Posts / content area */}
-      <div className="px-4 sm:px-0">
-        {/* Create Post */}
-        {canCreatePost && (
-          <div className="flex justify-end mb-4">
-            <Link
-              href={`/community/${community.id}/create-post`}
-              className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700"
-            >
-              ➕ Create Post
-            </Link>
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+        <section className="min-w-0 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div><h2 className="text-xl font-bold text-slate-900">Discussions</h2><p className="mt-1 text-sm text-slate-500">Share ideas and learn with your community.</p></div>
+            {canCreatePost && <Link href={`/community/${community.id}/create-post`} className="inline-flex items-center gap-2 rounded-xl bg-[#6354E8] px-4 py-3 text-sm font-semibold text-white hover:bg-[#5143CE]"><PlusIcon className="h-5 w-5"/> Create post</Link>}
           </div>
-        )}
-
-        {/* Posts */}
-        {canSeePosts ? (
-          posts.length === 0 ? (
-            <div className="bg-white border rounded p-5 shadow-sm text-gray-500">
-              No posts yet.
-            </div>
-          ) : (
-            <ul className="space-y-4">
-              {posts.map((post) => {
-                let chatLabel = '';
-                let chatColor = '';
-                if (post.has_live_chat) {
-                  if (post.live_chat_status === 'active') {
-                    chatLabel = '💬 Enter Live Chat';
-                    chatColor = 'bg-purple-600';
-                  } else if (post.live_chat_status === 'ended') {
-                    chatLabel = '💬 View Live Chat';
-                    chatColor = 'bg-gray-500';
-                  } else {
-                    chatLabel = '💬 Start Live Chat';
-                    chatColor = 'bg-green-500';
-                  }
-                }
-
-                return (
-                  <li key={post.id} className="border p-4 rounded shadow-sm bg-white">
-                    <Link href={`/post/${post.id}`} className="block group">
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-lg font-semibold group-hover:underline">{post.title}</h3>
-                        {/* Admin-only moderation badge when not published */}
-                        {isAdmin && (post as any).status && (post as any).status !== 'published' && (
-                          <span
-                            className={`text-xs px-2 py-0.5 rounded ${
-                              (post as any).status === 'pending'
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-rose-100 text-rose-800'
-                            }`}
-                            title={`Status: ${(post as any).status}`}
-                          >
-                            {(post as any).status}
-                          </span>
-                        )}
-                      </div>
-                    </Link>
-
-                    <div className="flex items-center gap-2 text-sm text-gray-500 mb-2">
-                      <Avatar
-                        username={post.profiles?.username}
-                        avatarId={post.profiles?.avatar_id ?? null}
-                        size={28}
-                      />
-                      <Link
-                        href={`/user/${post.user_id}`}
-                        className="font-medium text-blue-600 hover:underline"
-                      >
-                        {post.profiles?.username ?? 'Unknown'}
-                      </Link>
-                      <span>· {post.created_at ? new Date(post.created_at).toLocaleString() : ''}</span>
-                    </div>
-
-                    <p className="text-gray-700">
-                      {(post.content ?? '').length > 180 ? (post.content ?? '').slice(0, 180) + '…' : (post.content ?? '')}
-                    </p>
-
-                    <div className="mt-3 flex items-center space-x-4 text-sm">
-                      <button onClick={() => handleVote(post.id, 'upvote')}>🔼</button>
-                      <span>{voteCounts[post.id]?.upvotes ?? 0}</span>
-                      <button onClick={() => handleVote(post.id, 'downvote')}>🔽</button>
-                      <span>{voteCounts[post.id]?.downvotes ?? 0}</span>
-
-                      <button
-                        onClick={() => handleSave(post.id)}
-                        className={`ml-4 text-sm px-2 py-1 rounded ${
-                          savedPosts.has(post.id) ? 'bg-yellow-200' : 'bg-gray-200'
-                        }`}
-                      >
-                        {savedPosts.has(post.id) ? '🔖 Saved' : '📑 Save'}
-                      </button>
-
-                      <Link href={`/post/${post.id}`} className="ml-4 text-blue-600 hover:underline">
-                        Read more →
-                      </Link>
-
-                      {post.has_live_chat && (
-                        <Link
-                          href={`/chat/${post.id}`}
-                          className={`ml-auto inline-block ${chatColor} text-white px-4 py-1 rounded hover:opacity-90`}
-                        >
-                          {chatLabel}
-                        </Link>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )
-        ) : (
-          <div className="bg-white border rounded p-5 shadow-sm text-gray-500">
-            Become a member to view posts.
-          </div>
-        )}
+          {!canSeePosts ? (
+            <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center"><UserGroupIcon className="mx-auto mb-3 h-10 w-10 text-slate-300"/><h3 className="font-semibold">Members only</h3><p className="mt-2 text-sm text-slate-500">Become an approved member to view discussions.</p></div>
+          ) : posts.length === 0 ? (
+            <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center"><ChatBubbleLeftRightIcon className="mx-auto mb-3 h-10 w-10 text-slate-300"/><h3 className="font-semibold">No discussions yet</h3><p className="mt-2 text-sm text-slate-500">Be the first to start a conversation.</p></div>
+          ) : posts.map(post => {
+            const saved = savedPosts.has(post.id);
+            const chatLabel = post.live_chat_status === 'active' ? 'Enter live chat' : post.live_chat_status === 'ended' ? 'View live chat' : 'Start live chat';
+            return (
+              <article key={post.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div className="mb-4 flex items-center gap-3">
+                  <Avatar username={post.profiles?.username} avatarId={post.profiles?.avatar_id} size={44}/>
+                  <div className="min-w-0">
+                    <Link href={`/user/${post.user_id}`} className="text-sm font-semibold text-[#6354E8] hover:underline">{post.profiles?.username ?? 'Student'}</Link>
+                    <p className="mt-1 text-xs text-slate-500">{post.created_at ? new Date(post.created_at).toLocaleDateString('en-GB') : ''}</p>
+                  </div>
+                  {isAdmin && post.status && post.status !== 'published' && <span className={`ml-auto rounded-full px-3 py-1 text-xs font-medium ${post.status === 'pending' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-700'}`}>{post.status}</span>}
+                </div>
+                <Link href={`/post/${post.id}`}><h3 className="break-words text-lg font-semibold text-slate-900 hover:text-[#6354E8]">{post.title}</h3></Link>
+                <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-600">{preview(post.content, 400)}</p>
+                <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
+                  <div className="flex items-center gap-1 rounded-full bg-slate-50 px-2 py-1">
+                    <button type="button" onClick={() => handleVote(post.id, 'upvote')} aria-label="Upvote" className="flex items-center gap-1 rounded-full px-2 py-1.5 text-xs text-slate-500 hover:text-[#6354E8]"><ArrowUpIcon className="h-4 w-4"/>{voteCounts[post.id]?.upvotes ?? 0}</button>
+                    <button type="button" onClick={() => handleVote(post.id, 'downvote')} aria-label="Downvote" className="flex items-center gap-1 rounded-full px-2 py-1.5 text-xs text-slate-500 hover:text-[#6354E8]"><ArrowDownIcon className="h-4 w-4"/>{voteCounts[post.id]?.downvotes ?? 0}</button>
+                  </div>
+                  <Link href={`/post/${post.id}`} className="flex items-center gap-2 rounded-lg px-2 py-2 text-sm text-slate-500 hover:text-[#6354E8]"><ChatBubbleLeftRightIcon className="h-5 w-5"/> Discuss</Link>
+                  <button type="button" onClick={() => handleSave(post.id)} aria-pressed={saved} className={`flex items-center gap-2 rounded-lg px-2 py-2 text-sm ${saved ? 'bg-[#EEEBFF] text-[#6354E8]' : 'text-slate-500 hover:text-[#6354E8]'}`}>{saved ? <BookmarkSolidIcon className="h-5 w-5"/> : <BookmarkIcon className="h-5 w-5"/>}{saved ? 'Saved' : 'Save'}</button>
+                  {post.has_live_chat && <Link href={`/chat/${post.id}`} className="ml-auto rounded-lg bg-[#EEEBFF] px-3 py-2 text-sm font-medium text-[#6354E8]">{chatLabel}</Link>}
+                </div>
+              </article>
+            );
+          })}
+        </section>
+        <aside className="space-y-5">
+          <section className="rounded-2xl border border-slate-200 bg-white p-5">
+            <h2 className="mb-3 flex items-center gap-2 font-semibold text-slate-900"><UserGroupIcon className="h-5 w-5 text-[#6354E8]"/> About community</h2>
+            <p className="mb-5 break-words text-sm leading-relaxed text-slate-600">{community.description || 'A space for students to connect and learn together.'}</p>
+            <dl className="space-y-3 border-t border-slate-100 pt-4 text-sm">
+              <div className="flex justify-between gap-3"><dt className="text-slate-500">Visibility</dt><dd className="font-medium capitalize text-slate-800">{community.visibility}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-slate-500">Membership</dt><dd className="font-medium text-[#6354E8]">{memberLabel}</dd></div>
+            </dl>
+          </section>
+          <section className="rounded-2xl border border-slate-200 bg-white p-5">
+            <h2 className="mb-4 flex items-center gap-2 font-semibold text-slate-900"><MicrophoneIcon className="h-5 w-5 text-[#6354E8]"/> Study rooms</h2>
+            {rooms.length === 0 ? <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">No active study rooms to display.</p> : <div className="space-y-3">{rooms.map(room => <Link key={room.id} href={`/audio/${room.id}`} className="block rounded-xl bg-slate-50 p-3 hover:bg-[#EEEBFF]"><span className="text-xs font-medium text-emerald-600">LIVE</span><p className="mt-1 text-sm font-semibold">{room.title}</p><p className="mt-1 text-xs text-[#6354E8]">Enter study room</p></Link>)}</div>}
+          </section>
+        </aside>
       </div>
     </div>
   );
