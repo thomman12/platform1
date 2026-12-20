@@ -38,5 +38,19 @@ function RootInner() {
     })();
   }, [q, router, supabase]);
 
-  return <p>Loading...</p>;
+  return (
+  <div className="flex min-h-screen flex-col items-center justify-center bg-[#F5F6FA]">
+    <img
+      src="/brand/orbio-head.svg"
+      alt="Orbio"
+      className="mb-5 h-20 w-20 animate-pulse"
+    />
+
+    <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#DDD7FF] border-t-[#6354E8]" />
+
+    <p className="mt-4 text-sm text-slate-500">
+      Loading your space...
+    </p>
+  </div>
+);
 }

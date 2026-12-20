@@ -51,15 +51,7 @@ export default function CreateCommunityPage() {
     }
 
     // 2) add creator as OWNER + APPROVED (posting rights & admin)
-    const { error: me } = await supabase.from('community_members').insert([
-      {
-        community_id: community.id,
-        profile_id: userId,
-        role: 'owner',
-        status: 'approved',
-      } as any,
-    ]);
-    if (me) console.warn('Creator owner membership insert failed:', me.message);
+    
 
     // 3) keep your existing auto-follow so the sidebar updates immediately
     const { error: fe } = await supabase.from('community_followers').insert([

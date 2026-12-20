@@ -1,165 +1,224 @@
-// app/verified/page.tsx
 'use client';
 
-import { Suspense, useEffect, useRef, useState } from 'react';
-import { useSearchParams, useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { createClientComponentClient } from '@supabase/auth-helpers-nextjs';
 import type { Database } from '@/types/supabase';
 import AuthBrand from '@/app/components/AuthBrand';
 
-// optional: avoid static prerender
-export const dynamic = 'force-dynamic';
+type Status =
+  | 'loading'
+  | 'ready'
+  | 'verified'
+  | 'login'
+  | 'error';
 
 export default function VerifiedPage() {
-  return (
-    <Suspense fallback={<Shell><p>Loading…</p></Shell>}>
-      <VerifiedInner />
-    </Suspense>
+  const [supabase] = useState(() =>
+    createClientComponentClient<Database>()
   );
-}
 
-function VerifiedInner() {
-  const supabase = createClientComponentClient<Database>();
-  const q = useSearchParams();
-  const router = useRouter();
+  const [tokenHash, setTokenHash] = useState('');
+  const [tokenType, setTokenType] =
+    useState<'signup' | 'email'>('email');
 
-  const vt = q.get('vt') || '';
-
-  const [email, setEmail] = useState<string | null>(null);
-  const [code, setCode] = useState('');
-  const codeRef = useRef<HTMLInputElement>(null);
+  const [status, setStatus] =
+    useState<Status>('loading');
 
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [message, setMessage] = useState('');
 
   useEffect(() => {
-    codeRef.current?.focus();
+    const params =
+      new URLSearchParams(window.location.search);
+
+    const token = params.get('token_hash');
+    const type = params.get('type');
+
+    if (
+      token &&
+      (type === 'signup' || type === 'email')
+    ) {
+      setTokenHash(token);
+      setTokenType(type);
+      setStatus('ready');
+    } else {
+      setStatus('login');
+    }
   }, []);
 
-  useEffect(() => {
-    (async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      setEmail(user?.email ?? null);
-    })();
-  }, [supabase]);
-
-  const onConfirm = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErr(null);
-    setMsg(null);
-
-    if (!vt) {
-      setErr('This verification link is missing data. Please request a new email.');
-      return;
-    }
-    if (code.length < 6) {
-      setErr('Enter the 6-digit code from the email.');
-      return;
-    }
+  async function confirmEmail() {
+    if (!tokenHash || busy) return;
 
     setBusy(true);
+    setMessage('');
+
     try {
-      const res = await fetch('/api/verification/confirm', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ vt, code }),
-      });
+      const { data, error } =
+        await supabase.auth.verifyOtp({
+          token_hash: tokenHash,
+          type: tokenType,
+        });
 
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body?.message || 'Could not confirm.');
+      if (error) {
+        setMessage(
+          'This verification link is invalid or has expired. Please request a new email.'
+        );
+        setStatus('error');
+        return;
+      }
 
-      setMsg('Verified! Redirecting to login…');
+      // Remove the verification token from the URL.
+      window.history.replaceState(
+        {},
+        '',
+        '/verified'
+      );
 
-      try { await supabase.auth.signOut(); } catch {}
+      setTokenHash('');
 
-      setTimeout(() => router.replace('/login'), 900);
-    } catch (e: any) {
-      setErr(e?.message ?? 'Something went wrong. Try resending the email.');
+      if (!data.user || !data.user.email_confirmed_at) {
+        setStatus('login');
+        return;
+      }
+
+      const { data: profile, error: profileError } =
+        await supabase
+          .from('profiles')
+          .select('activated_at')
+          .eq('id', data.user.id)
+          .maybeSingle<{
+            activated_at: string | null;
+          }>();
+
+      if (
+        profileError ||
+        !profile?.activated_at
+      ) {
+        setMessage(
+          'Your email has been confirmed. Please sign in to check your account status.'
+        );
+        setStatus('login');
+        return;
+      }
+
+      setStatus('verified');
+
+    } catch {
+      setMessage(
+        'Something went wrong. Please try again.'
+      );
+      setStatus('error');
     } finally {
       setBusy(false);
     }
-  };
-
-  if (!vt) {
-    return (
-      <Shell>
-        <h1 className="text-2xl font-bold mb-2">Link problem</h1>
-        <p className="text-gray-700 mb-6">
-          This verification link is missing data. Please request a new email and try again.
-        </p>
-        <div className="flex items-center gap-3">
-          <Link href="/signup/check-email" className="inline-flex items-center justify-center rounded-md border px-4 py-2 hover:bg-gray-50">
-            Resend email
-          </Link>
-          <Link href="/login" className="inline-flex items-center justify-center rounded-md bg-indigo-600 px-4 py-2 text-white hover:bg-indigo-700">
-            Go to Login
-          </Link>
-        </div>
-      </Shell>
-    );
   }
 
   return (
-    <Shell>
-      <h1 className="text-2xl font-bold mb-2">Review &amp; Confirm</h1>
-      <p className="text-gray-700 mb-4">
-        {email ? <>Signed in as <b>{email}</b>.</> : 'Enter the code from your email to activate your account.'}
-      </p>
-
-      <form onSubmit={onConfirm} className="space-y-3">
-        <label className="block">
-          <span className="text-sm">6-digit code</span>
-          <input
-            ref={codeRef}
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            pattern="[0-9]*"
-            maxLength={6}
-            value={code}
-            onChange={(e) => {
-              const v = e.target.value.replace(/\D/g, '').slice(0, 6);
-              setCode(v);
-            }}
-            onPaste={(e) => {
-              const t = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
-              if (t) { e.preventDefault(); setCode(t); }
-            }}
-            className="mt-1 w-full rounded border p-2 text-center tracking-widest"
-            placeholder="______"
-            aria-label="6-digit verification code"
-          />
-        </label>
-
-        <button
-          type="submit"
-          disabled={busy || code.length < 6}
-          className="w-full rounded-md bg-black py-2.5 text-white font-semibold hover:opacity-90 disabled:opacity-60"
-        >
-          {busy ? 'Confirming…' : 'Confirm'}
-        </button>
-      </form>
-
-      {msg && <p className="mt-3 text-xs text-gray-600" aria-live="polite">{msg}</p>}
-      {err && <p className="mt-3 text-xs text-red-600" aria-live="polite">{err}</p>}
-
-      <div className="mt-6 text-center text-sm text-gray-700">
-        Didn’t get it?{' '}
-        <Link href="/signup/check-email" className="text-indigo-600 hover:underline">
-          Resend email
-        </Link>
-      </div>
-    </Shell>
-  );
-}
-
-function Shell({ children }: { children: React.ReactNode }) {
-  return (
     <div className="w-full max-w-md mx-auto">
       <AuthBrand />
-      <div className="rounded-2xl border border-white/30 bg-white/70 backdrop-blur shadow-xl shadow-black/5 p-6">
-        {children}
+
+      <div className="rounded-2xl border border-white/30 bg-white/70 backdrop-blur shadow-xl p-8 text-center">
+
+        {status === 'loading' && (
+          <p className="text-gray-600">
+            Loading...
+          </p>
+        )}
+
+        {status === 'ready' && (
+          <>
+            <h1 className="text-2xl font-bold">
+              Activate your account
+            </h1>
+
+            <p className="mt-3 text-sm text-gray-600">
+              Confirm your email address to join
+              the Orbi community.
+            </p>
+
+            <button
+              onClick={confirmEmail}
+              disabled={busy}
+              className="mt-6 w-full rounded-lg bg-[#6354E8] px-4 py-3 font-semibold text-white hover:opacity-90 disabled:opacity-60"
+            >
+              {busy
+                ? 'Confirming...'
+                : 'Confirm my email'}
+            </button>
+          </>
+        )}
+
+        {status === 'verified' && (
+          <>
+            <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-green-100 text-3xl text-green-600">
+              ✓
+            </div>
+
+            <h1 className="text-2xl font-bold">
+              Welcome to Orbi!
+            </h1>
+
+            <p className="mt-3 text-sm text-gray-600">
+              Your email is verified and your
+              account is ready.
+            </p>
+
+            <Link
+              href="/home"
+              className="mt-6 block rounded-lg bg-[#6354E8] px-4 py-3 font-semibold text-white"
+            >
+              Enter Orbi
+            </Link>
+          </>
+        )}
+
+        {status === 'login' && (
+          <>
+            <h1 className="text-2xl font-bold">
+              Continue to Orbi
+            </h1>
+
+            <p className="mt-3 text-sm text-gray-600">
+              {message ||
+                'Please sign in to continue.'}
+            </p>
+
+            <Link
+              href="/login"
+              className="mt-6 block rounded-lg bg-[#6354E8] px-4 py-3 font-semibold text-white"
+            >
+              Go to Login
+            </Link>
+          </>
+        )}
+
+        {status === 'error' && (
+          <>
+            <h1 className="text-2xl font-bold">
+              Verification unsuccessful
+            </h1>
+
+            <p className="mt-3 text-sm text-red-600">
+              {message}
+            </p>
+
+            <Link
+              href="/signup/check-email"
+              className="mt-6 block rounded-lg bg-[#6354E8] px-4 py-3 font-semibold text-white"
+            >
+              Request another email
+            </Link>
+
+            <Link
+              href="/login"
+              className="mt-4 block text-sm text-indigo-600"
+            >
+              Go to Login
+            </Link>
+          </>
+        )}
+
       </div>
     </div>
   );

@@ -9,7 +9,11 @@ export async function generateMetadata(
 ): Promise<Metadata> {
   const { id } = await params;
 
-  const supabase = createServerComponentClient<Database>({ cookies });
+  const cookieStore = await cookies();
+
+const supabase = createServerComponentClient<Database>({
+  cookies: () => cookieStore as unknown as ReturnType<typeof cookies>,
+});
   const { data: c } = await supabase
     .from('communities')
     .select('name, is_hidden')

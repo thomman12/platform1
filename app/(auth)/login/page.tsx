@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import { createClientComponentClient } from '@supabase/auth-helpers-nextjs';
 import type { Database } from '@/types/supabase';
 import AuthBrand from '@/app/components/AuthBrand';
+import PolicyLinks from '@/app/components/PolicyLinks';
+
 
 type ProfileActivated = { activated_at: string | null };
 
@@ -99,6 +101,16 @@ export default function LoginPage() {
             />
           </div>
 
+          <div className="text-right">
+  <Link
+    href="/forgot-password"
+    className="text-sm text-indigo-600 hover:underline"
+  >
+    Forgot password?
+  </Link>
+</div>
+
+
           <button
             type="submit"
             disabled={busy}
@@ -115,6 +127,8 @@ export default function LoginPage() {
           </p>
         </form>
       </div>
+<PolicyLinks />
+
     </div>
   );
 }

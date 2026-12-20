@@ -540,121 +540,157 @@ export default function CommunitySettingsPage() {
     ]);
   };
 
-  const setStatus = async (profileId: string, status: 'approved' | 'pending' | 'banned') => {
-    if (!community) return;
-    setRolesBusy(true);
-    try {
-      const { error } = await supabase
-        .from('community_members')
-        .update({ status, status_changed_at: new Date().toISOString() })
-        .eq('community_id', community.id)
-        .eq('profile_id', profileId);
+  const manageMember = async (
+  profileId: string,
+  action: string
+) => {
+  if (!community) {
+    throw new Error('Community not found.');
+  }
 
-      if (error) throw error;
+  const { error } = await supabase.rpc(
+    'orbi_manage_member' as any,
+    {
+      p_community: community.id,
+      p_profile: profileId,
+      p_action: action,
+    } as any
+  );
 
-      await actLog('community.member_set_status', profileId, `status → ${status}`);
-      await loadMembers();
-      setRolesMsg('Saved ✔️');
-    } catch (e: any) {
-      setRolesMsg(e?.message || 'Failed.');
-    } finally {
-      setRolesBusy(false);
-    }
-  };
+  if (error) throw error;
+};
 
-  const removeMember = async (profileId: string) => {
-    if (!community) return;
-    if (!window.confirm('Remove this member from the community?')) return;
-    setRolesBusy(true);
-    try {
-      const { error } = await supabase
-        .from('community_members')
-        .delete()
-        .eq('community_id', community.id)
-        .eq('profile_id', profileId);
+const setStatus = async (
+  profileId: string,
+  status: 'approved' | 'pending' | 'banned'
+) => {
+  if (!community) return;
 
-      if (error) throw error;
+  setRolesBusy(true);
+  setRolesMsg(null);
 
-      await actLog('community.member_removed', profileId, 'removed from community');
-      await loadMembers();
-      setRolesMsg('Removed ✔️');
-    } catch (e: any) {
-      setRolesMsg(e?.message || 'Failed.');
-    } finally {
-      setRolesBusy(false);
-    }
-  };
+  try {
+    const target = members.find(
+      (m) => m.profile_id === profileId
+    );
 
-  const setRole = async (profileId: string, nextRole: 'member' | 'moderator' | 'owner') => {
-    if (!community) return;
-    if (nextRole === 'owner') return transferOwnership(profileId);
+    if (!target) throw new Error('Member not found.');
 
-    setRolesBusy(true);
-    try {
-      const { error } = await supabase
-        .from('community_members')
-        .update({ role: nextRole })
-        .eq('community_id', community.id)
-        .eq('profile_id', profileId);
+    if (target.status === status) return;
 
-      if (error) throw error;
+    const action =
+      status === 'banned'
+        ? 'ban'
+        : status === 'pending'
+          ? 'pending'
+          : target.status === 'banned'
+            ? 'unban'
+            : 'approve';
 
-      await actLog('community.member_set_role', profileId, `role → ${nextRole}`);
-      await loadMembers();
-      setRolesMsg('Saved ✔️');
-    } catch (e: any) {
-      setRolesMsg(e?.message || 'Failed.');
-    } finally {
-      setRolesBusy(false);
-    }
-  };
+    await manageMember(profileId, action);
+    await loadMembers();
 
-  const transferOwnership = async (newOwnerProfileId: string) => {
-    if (!community || !userId) return;
-    const ok = window.confirm('Transfer ownership to this user? You will become a moderator.');
-    if (!ok) return;
+    setRolesMsg('Saved ✓');
+  } catch (e: any) {
+    setRolesMsg(e?.message || 'Failed.');
+  } finally {
+    setRolesBusy(false);
+  }
+};
 
-    setRolesBusy(true);
-    setRolesMsg(null);
-    try {
-      // 1) Ensure new owner is approved member
-      const target = members.find((m) => m.profile_id === newOwnerProfileId);
-      if (!target || target.status !== 'approved') {
-        throw new Error('New owner must be an approved member.');
-      }
+const removeMember = async (profileId: string) => {
+  if (!community) return;
 
-      // 2) Update communities.creator_id
-      const { error: up1 } = await supabase
-        .from('communities')
-        .update({ creator_id: newOwnerProfileId } as any)
-        .eq('id', community.id);
-      if (up1) throw up1;
+  if (!window.confirm(
+    'Remove this member from the community?'
+  )) return;
 
-      // 3) Set roles: new → owner, current owner → moderator
-      await supabase
-        .from('community_members')
-        .upsert([{ community_id: community.id, profile_id: newOwnerProfileId, role: 'owner', status: 'approved' } as any], { onConflict: 'community_id,profile_id' });
+  setRolesBusy(true);
+  setRolesMsg(null);
 
-      await supabase
-        .from('community_members')
-        .update({ role: 'moderator' } as any)
-        .eq('community_id', community.id)
-        .eq('profile_id', userId);
+  try {
+    const target = members.find(
+      (m) => m.profile_id === profileId
+    );
 
-      await actLog('community.transfer_ownership', newOwnerProfileId, 'owner → new profile');
+    if (!target) throw new Error('Member not found.');
 
-      // reflect locally
-      setCommunity({ ...community, creator_id: newOwnerProfileId });
-      setIsOwner(false);
-      await loadMembers();
-      setRolesMsg('Ownership transferred ✔️');
-    } catch (e: any) {
-      setRolesMsg(e?.message || 'Failed to transfer ownership.');
-    } finally {
-      setRolesBusy(false);
-    }
-  };
+    await manageMember(
+      profileId,
+      target.status === 'pending' ? 'reject' : 'remove'
+    );
 
+    await loadMembers();
+    setRolesMsg('Removed ✓');
+  } catch (e: any) {
+    setRolesMsg(e?.message || 'Failed.');
+  } finally {
+    setRolesBusy(false);
+  }
+};
+
+const setRole = async (
+  profileId: string,
+  nextRole: 'member' | 'moderator' | 'owner'
+) => {
+  if (!community) return;
+
+  if (nextRole === 'owner') {
+    return transferOwnership(profileId);
+  }
+
+  setRolesBusy(true);
+  setRolesMsg(null);
+
+  try {
+    await manageMember(
+      profileId,
+      nextRole === 'moderator' ? 'promote' : 'demote'
+    );
+
+    await loadMembers();
+    setRolesMsg('Saved ✓');
+  } catch (e: any) {
+    setRolesMsg(e?.message || 'Failed.');
+  } finally {
+    setRolesBusy(false);
+  }
+};
+
+const transferOwnership = async (
+  newOwnerProfileId: string
+) => {
+  if (!community || !userId) return;
+
+  const ok = window.confirm(
+    'Transfer ownership to this user? You will become a moderator.'
+  );
+
+  if (!ok) return;
+
+  setRolesBusy(true);
+  setRolesMsg(null);
+
+  try {
+    await manageMember(newOwnerProfileId, 'transfer');
+
+    setCommunity({
+      ...community,
+      creator_id: newOwnerProfileId,
+    });
+
+    setIsOwner(false);
+
+    await loadMembers();
+    setRolesMsg('Ownership transferred ✓');
+  } catch (e: any) {
+    setRolesMsg(
+      e?.message || 'Failed to transfer ownership.'
+    );
+  } finally {
+    setRolesBusy(false);
+  }
+};
   /** ===== Danger Zone: archive/unarchive ===== */
   const archiveDirty = useMemo(() => {
     if (!community) return false;

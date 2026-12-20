@@ -372,44 +372,53 @@ export default function CommunityAdminPage() {
     return false;
   };
 
-  const promoteToMod = async (pid: string, reason?: string | null) => {
-    const { error } = await supabase
-      .from('community_members')
-      .update({ role: 'moderator' })
-      .eq('community_id', communityId)
-      .eq('profile_id', pid)
-      .eq('status', 'approved');
+  const promoteToMod = async (
+  pid: string,
+  reason?: string | null
+) => {
+  const { error } = await supabase.rpc(
+    'orbi_manage_member' as any,
+    {
+      p_community: communityId,
+      p_profile: pid,
+      p_action: 'promote',
+      p_reason: reason ?? null,
+    } as any
+  );
 
-    if (error) {
-      console.error('promote error:', error.message);
-      setNotice(error.message);
-      return;
-    }
+  if (error) {
+    console.error('Promote error:', error.message);
+    setNotice(error.message);
+    return;
+  }
 
-    await logAction('promote', pid, reason ?? null);
-    setMembers((prev) => prev.map((m) => (m.profile_id === pid ? { ...m, role: 'moderator' } : m)));
-    setNotice('Promoted to moderator.');
-  };
+  await refreshMembers();
+  setNotice('Promoted to moderator.');
+};
 
-  const demoteToMember = async (pid: string, reason?: string | null) => {
-    const { error } = await supabase
-      .from('community_members')
-      .update({ role: 'member' })
-      .eq('community_id', communityId)
-      .eq('profile_id', pid)
-      .eq('status', 'approved');
+const demoteToMember = async (
+  pid: string,
+  reason?: string | null
+) => {
+  const { error } = await supabase.rpc(
+    'orbi_manage_member' as any,
+    {
+      p_community: communityId,
+      p_profile: pid,
+      p_action: 'demote',
+      p_reason: reason ?? null,
+    } as any
+  );
 
-    if (error) {
-      console.error('demote error:', error.message);
-      setNotice(error.message);
-      return;
-    }
+  if (error) {
+    console.error('Demote error:', error.message);
+    setNotice(error.message);
+    return;
+  }
 
-    await logAction('demote', pid, reason ?? null);
-    setMembers((prev) => prev.map((m) => (m.profile_id === pid ? { ...m, role: 'member' } : m)));
-    setNotice('Demoted to member.');
-  };
-
+  await refreshMembers();
+  setNotice('Demoted to member.');
+};
   const removeMember = async (pid: string, reason?: string | null) => {
     const { error } = await supabase.rpc('admin_remove_member', {
       p_community: communityId,

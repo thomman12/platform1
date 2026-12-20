@@ -20,13 +20,19 @@ export default function LayoutWrapper({
   const pathname = usePathname();
 
   const hideSidebarRoutes = [
-    '/login',
-    '/signup',
-    '/signup/avatar',
-    '/signup/check-email',
-    '/signup/student',
-    '/verified',
-  ];
+  '/',
+  '/login',
+  '/signup',
+  '/signup/avatar',
+  '/signup/check-email',
+  '/signup/student',
+  '/verified',
+  '/forgot-password',
+  '/reset-password',
+  '/privacy',
+  '/terms',
+  '/community-guidelines',
+];
 
   const shouldHideSidebar =
     hideSidebarRoutes.includes(pathname);

@@ -18,9 +18,11 @@ export async function GET(req: Request) {
   const q = (url.searchParams.get('q') || '').trim();
 
   // ✅ Next 15: pass a function that returns a Promise
-  const supabase = createRouteHandlerClient<Database>({
-    cookies: () => cookies(),
-  });
+  const cookieStore = await cookies();
+
+const supabase = createRouteHandlerClient<Database>({
+  cookies: () => cookieStore as unknown as ReturnType<typeof cookies>,
+});
 
   let query = supabase
     .from('institutions')

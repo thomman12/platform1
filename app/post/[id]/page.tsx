@@ -7,7 +7,7 @@ import { ArrowLeftIcon, ArrowUpIcon, ArrowDownIcon, BookmarkIcon, ChatBubbleLeft
 import { BookmarkIcon as BookmarkSolidIcon } from '@heroicons/react/24/solid';
 import { createClientComponentClient } from '@supabase/auth-helpers-nextjs';
 import { Database } from '@/types/supabase';
-
+import ReportButton from '@/app/components/ReportButton';
 /* ---------- map preset avatar ids -> thumb paths ---------- */
 const AVATAR_THUMBS: Record<string, string> = {
   a1:  '/avatars/thumbs/a1-thumb.png',
@@ -240,6 +240,10 @@ export default function PostDetailPage() {
               <button type="button" disabled={busy} aria-label="Downvote" aria-pressed={userVote === 'downvote'} onClick={() => handleVote('downvote')} className={`flex items-center gap-1 rounded-full px-2 py-2 text-sm disabled:opacity-50 ${userVote === 'downvote' ? 'bg-[#EEEBFF] text-[#6354E8]' : 'text-slate-500 hover:text-[#6354E8]'}`}><ArrowDownIcon className="h-5 w-5"/>{voteCounts.downvotes}</button>
             </div>
             <button type="button" disabled={busy} aria-pressed={saved} onClick={handleSaveToggle} className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium disabled:opacity-50 ${saved ? 'bg-[#EEEBFF] text-[#6354E8]' : 'text-slate-500 hover:bg-slate-50'}`}>{saved ? <BookmarkSolidIcon className="h-5 w-5"/> : <BookmarkIcon className="h-5 w-5"/>}{saved ? 'Saved' : 'Save post'}</button>
+            <ReportButton
+  targetType="post"
+  targetId={post.id}
+/>
           </div>
           {actionError && <p role="alert" className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{actionError}</p>}
 
