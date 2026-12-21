@@ -6,7 +6,7 @@ Orbi is a full-stack community platform that allows users to discover communitie
 
 The platform is designed to demonstrate how a contemporary web application can combine a structured frontend, authenticated user flows, and database-backed content in a production environment.
 
-🌐 Live site: https://orbi.org.uk
+🌐 Live site: https://www.orbiltd.com
 
 ---
 
